@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-python:
+    name: Lint Python (desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install deps
+        run: pip install psutil plyer flake8
+        working-directory: desktop
+      - name: Lint
+        run: flake8 battery_guardian.py --max-line-length=100
+        working-directory: desktop
+
+  validate-web:
+    name: Validate Web PWA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check required files exist
+        run: |
+          test -f web/index.html
+          test -f web/manifest.json
+          test -f web/sw.js
+          echo "All required PWA files present ✓"

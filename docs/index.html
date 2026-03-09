@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="description" content="Battery Guardian — desktop notification when battery hits your charge limit." />
+  <title>Battery Guardian</title>
+  <link rel="manifest" href="manifest.json" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --black:  #111;
+      --gray:   #555;
+      --border: #ccc;
+      --light:  #f5f5f5;
+      --white:  #fff;
+      --green:  #1a5e1a;
+      --red:    #a00;
+      --yellow: #6b5200;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--white);
+      color: var(--black);
+      font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .app {
+      max-width: 500px;
+      margin: 0 auto;
+      padding: 36px 20px 60px;
+    }
+
+    header {
+      border-bottom: 2px solid var(--black);
+      padding-bottom: 10px;
+      margin-bottom: 26px;
+    }
+    header h1 { font-size: 1rem; font-weight: bold; }
+    header p  { color: var(--gray); font-size: .82rem; margin-top: 2px; }
+
+    section { margin-bottom: 22px; }
+
+    .label {
+      font-size: .72rem;
+      color: var(--gray);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      margin-bottom: 6px;
+    }
+
+    /* status grid */
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--border);
+    }
+    .status-cell {
+      padding: 10px 12px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .status-cell:nth-child(2n)   { border-right: none; }
+    .status-cell:nth-child(3),
+    .status-cell:nth-child(4)    { border-bottom: none; }
+    .cell-key { font-size: .7rem; color: var(--gray); margin-bottom: 1px; }
+    .cell-val { font-size: .95rem; font-weight: bold; }
+    .cell-val.ok    { color: var(--green); }
+    .cell-val.warn  { color: var(--yellow); }
+    .cell-val.alert { color: var(--red); }
+
+    /* progress bar */
+    .bar-wrap {
+      border: 1px solid var(--border);
+      border-top: none;
+      height: 8px;
+      background: var(--light);
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--black);
+      transition: width .4s ease;
+    }
+    .bar-fill.warn  { background: var(--yellow); }
+    .bar-fill.alert { background: var(--red); }
+
+    /* threshold */
+    .threshold-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    input[type=range] {
+      flex: 1;
+      -webkit-appearance: none;
+      height: 3px;
+      background: var(--border);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      background: var(--black);
+      border-radius: 50%;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 14px; height: 14px;
+      background: var(--black);
+      border: none;
+      border-radius: 50%;
+    }
+    .threshold-val { font-weight: bold; min-width: 36px; text-align: right; }
+
+    /* buttons */
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      padding: 6px 12px;
+      border: 1px solid var(--black);
+      background: var(--white);
+      color: var(--black);
+      font-family: inherit;
+      font-size: .8rem;
+      cursor: pointer;
+    }
+    button:hover { background: var(--black); color: var(--white); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    button.primary { background: var(--black); color: var(--white); }
+    button.primary:hover { background: #333; }
+
+    /* log */
+    .log {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      height: 120px;
+      overflow-y: auto;
+      background: var(--light);
+      font-size: .74rem;
+      color: var(--gray);
+    }
+    .log-entry           { line-height: 1.9; }
+    .log-entry.info      { color: var(--black); }
+    .log-entry.warn      { color: var(--yellow); }
+    .log-entry.alert     { color: var(--red); font-weight: bold; }
+
+    /* notice */
+    .notice {
+      border: 1px solid var(--border);
+      padding: 9px 12px;
+      font-size: .8rem;
+      color: var(--gray);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .notice button { padding: 3px 9px; font-size: .76rem; }
+
+    #unsupported {
+      border: 1px solid var(--border);
+      padding: 12px;
+      font-size: .8rem;
+      color: var(--red);
+      line-height: 1.7;
+      display: none;
+      margin-bottom: 14px;
+    }
+
+    hr { border: none; border-top: 1px solid var(--border); margin: 22px 0; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      font-size: .74rem;
+      color: var(--gray);
+      line-height: 1.9;
+    }
+    footer a { color: var(--black); }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>battery-guardian</h1>
+    <p>Notify when battery reaches charge threshold</p>
+  </header>
+
+  <div id="perm-notice" class="notice" style="display:none">
+    <span style="flex:1">Notifications not yet enabled.</span>
+    <button onclick="requestNotifPermission()">Enable</button>
+  </div>
+
+  <div id="unsupported">
+    Battery Status API not supported in this browser.<br>
+    Use Chrome or Edge on desktop/Android. On iOS, use the Python script instead.
+  </div>
+
+  <section>
+    <div class="label">Status</div>
+    <div class="status-grid">
+      <div class="status-cell">
+        <div class="cell-key">level</div>
+        <div class="cell-val" id="val-level">--</div>
+      </div>
+      <div class="status-cell">
+        <div class="cell-key">state</div>
+        <div class="cell-val" id="val-state">--</div>
+      </div>
+      <div class="status-cell">
+        <div class="cell-key">monitoring</div>
+        <div class="cell-val" id="val-monitor">--</div>
+      </div>
+      <div class="status-cell">
+        <div class="cell-key">notifications</div>
+        <div class="cell-val" id="val-notif">--</div>
+      </div>
+    </div>
+    <div class="bar-wrap"><div class="bar-fill" id="bar" style="width:0%"></div></div>
+  </section>
+
+  <section>
+    <div class="label">Alert Threshold</div>
+    <div class="threshold-row">
+      <input type="range" id="slider" min="50" max="100" value="95" />
+      <span class="threshold-val" id="threshold-display">95%</span>
+    </div>
+  </section>
+
+  <div class="btn-row">
+    <button class="primary" onclick="saveThreshold()">Save threshold</button>
+    <button onclick="sendTestNotification()">Test notification</button>
+  </div>
+
+  <hr />
+
+  <section>
+    <div class="label">Event Log</div>
+    <div class="log" id="log"></div>
+  </section>
+
+  <footer>
+    <div>Install as PWA for background monitoring.</div>
+    <div>Desktop (Win / Mac / Linux): <a href="https://github.com/YOUR_USERNAME/battery-guardian" target="_blank">python script &rarr;</a></div>
+  </footer>
+
+</div>
+<script>
+  let battery   = null;
+  let threshold = parseInt(localStorage.getItem('bg_threshold') || '95', 10);
+  let notified  = false;
+
+  const slider     = document.getElementById('slider');
+  const threshDisp = document.getElementById('threshold-display');
+  const bar        = document.getElementById('bar');
+  const valLevel   = document.getElementById('val-level');
+  const valState   = document.getElementById('val-state');
+  const valMonitor = document.getElementById('val-monitor');
+  const valNotif   = document.getElementById('val-notif');
+  const logEl      = document.getElementById('log');
+
+  slider.value = threshold;
+  threshDisp.textContent = threshold + '%';
+
+  slider.addEventListener('input', () => {
+    threshold = parseInt(slider.value, 10);
+    threshDisp.textContent = threshold + '%';
+    notified = false;
+  });
+
+  function saveThreshold() {
+    localStorage.setItem('bg_threshold', threshold);
+    log('threshold saved: ' + threshold + '%', 'info');
+  }
+
+  async function initBattery() {
+    if (!('getBattery' in navigator)) { showUnsupported(); return; }
+    try {
+      battery = await navigator.getBattery();
+      updateUI();
+      battery.addEventListener('levelchange',    () => { updateUI(); checkThreshold(); });
+      battery.addEventListener('chargingchange', () => { updateUI(); checkThreshold(); });
+      valMonitor.textContent = 'active';
+      valMonitor.className   = 'cell-val ok';
+      log('monitoring started', 'info');
+    } catch(e) { showUnsupported(); }
+  }
+
+  function showUnsupported() {
+    document.getElementById('unsupported').style.display = 'block';
+    valMonitor.textContent = 'unavailable';
+    valMonitor.className   = 'cell-val alert';
+  }
+
+  function updateUI() {
+    if (!battery) return;
+    const pct     = Math.round(battery.level * 100);
+    const charged = battery.charging;
+    valLevel.textContent = pct + '%';
+    valLevel.className   = 'cell-val' + (pct >= threshold && charged ? ' alert' : '');
+    valState.textContent = charged ? 'charging' : 'discharging';
+    valState.className   = 'cell-val' + (charged ? ' ok' : '');
+    bar.style.width = pct + '%';
+    bar.className   = 'bar-fill' + (pct >= threshold && charged ? ' alert' : pct <= 20 ? ' warn' : '');
+  }
+
+  function checkThreshold() {
+    if (!battery) return;
+    const pct     = Math.round(battery.level * 100);
+    const charged = battery.charging;
+    if (pct >= threshold && charged && !notified) {
+      notified = true;
+      const msg = 'battery at ' + pct + '% — unplug charger';
+      log(msg, 'alert');
+      doNotify('battery-guardian', msg);
+      if ('vibrate' in navigator) navigator.vibrate([300, 100, 300]);
+    }
+    if (notified && (!charged || pct < threshold - 2)) {
+      notified = false;
+      log('alert reset', 'info');
+    }
+  }
+
+  setInterval(() => { if (battery) checkThreshold(); }, 15000);
+
+  function updateNotifBadge() {
+    const perm = Notification && Notification.permission;
+    if (perm === 'granted') {
+      valNotif.textContent = 'enabled';
+      valNotif.className   = 'cell-val ok';
+      document.getElementById('perm-notice').style.display = 'none';
+    } else if (perm === 'denied') {
+      valNotif.textContent = 'denied';
+      valNotif.className   = 'cell-val alert';
+    } else {
+      valNotif.textContent = 'not set';
+      valNotif.className   = 'cell-val warn';
+      document.getElementById('perm-notice').style.display = 'flex';
+    }
+  }
+
+  async function requestNotifPermission() {
+    if (!('Notification' in window)) return;
+    await Notification.requestPermission();
+    updateNotifBadge();
+  }
+
+  function doNotify(title, body) {
+    if ('Notification' in window && Notification.permission === 'granted')
+      new Notification(title, { body, tag: 'battery-guardian' });
+  }
+
+  function sendTestNotification() {
+    doNotify('battery-guardian', 'test — threshold is ' + threshold + '%');
+    log('test notification sent', 'info');
+  }
+
+  function log(msg, type) {
+    type = type || 'info';
+    const t  = new Date().toTimeString().slice(0, 8);
+    const el = document.createElement('div');
+    el.className   = 'log-entry ' + type;
+    el.textContent = t + '  ' + msg;
+    logEl.appendChild(el);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+
+  updateNotifBadge();
+  initBattery();
+</script>
+</body>
+</html>
